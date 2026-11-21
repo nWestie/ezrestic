@@ -6,10 +6,11 @@ from subprocess import CompletedProcess
 import pytest
 from click.testing import CliRunner
 
-from ezrestic import ez
+from ezrestic import ez_restic as ez
 from ezrestic import restic_types as rt
+from ezrestic.commands import app as cli_app
 
-default_conf = Path("test_json/backups.toml")
+default_conf = Path("test_files/backups.toml")
 demo_repo = "./.demo_repo"
 runner = CliRunner()
 
@@ -54,20 +55,20 @@ def test_resolve_repo_locator(locator, expected, tmp_path):
 
 
 def test_snapshot_stats_parses_cli_output():
-    backup_output = Path("test_json/backup_res.jsonl").read_bytes()
+    backup_output = Path("test_files/backup_res.jsonl").read_bytes()
     stats = rt.SnapshotStats.from_backup_output(backup_output)
     assert stats.total_bytes_processed == 708
 
 
 def test_check_result_parses_cli_output():
-    check = rt.CheckResult.from_output(Path("test_json/check.json").read_bytes())
+    check = rt.CheckResult.from_output(Path("test_files/check.json").read_bytes())
     assert check.broken_packs == []
 
 
 def test_repo_stats_parses_cli_output():
     repo_stats = rt.RepoStatsResult.from_stats_output(
-        Path("test_json/stats.json").read_bytes(),
-        Path("test_json/stats_sz.json").read_bytes(),
+        Path("test_files/stats.json").read_bytes(),
+        Path("test_files/stats_sz.json").read_bytes(),
     )
     assert repo_stats.stored_size == 6345
 
@@ -136,7 +137,7 @@ def test_restic_call_start_failure_is_restic_error(tmp_path):
 
 def test_status_dest_requires_pass_file(tmp_path):
     result = runner.invoke(
-        ez.app,
+        cli_app,
         [
             "--config-file",
             str(tmp_path / "missing.toml"),
@@ -154,13 +155,13 @@ def test_status_source_rejects_unknown_source(tmp_path):
     config = tmp_path / "backups.toml"
     config.write_text(
         'restic_pass_file = "./password"\n'
-        '[src.known]\n'
+        "[src.known]\n"
         'source_dir = "."\n'
         'dests = ["./repo"]\n'
     )
 
     result = runner.invoke(
-        ez.app,
+        cli_app,
         ["--config-file", str(config), "status", "--source", "unknown"],
     )
 
@@ -170,7 +171,7 @@ def test_status_source_rejects_unknown_source(tmp_path):
 
 def test_status_rejects_source_and_dest_together(tmp_path):
     result = runner.invoke(
-        ez.app,
+        cli_app,
         [
             "--config-file",
             str(tmp_path / "missing.toml"),
@@ -191,7 +192,7 @@ def test_status_rejects_source_and_dest_together(tmp_path):
 
 def test_status_requires_source_or_dest(tmp_path):
     result = runner.invoke(
-        ez.app,
+        cli_app,
         ["--config-file", str(tmp_path / "missing.toml"), "status"],
     )
 
@@ -209,7 +210,7 @@ def test_status_requires_source_or_dest(tmp_path):
 )
 def test_backup_requires_source_selection_or_all(options):
     result = runner.invoke(
-        ez.app,
+        cli_app,
         ["--config-file", "missing.toml", "backup", *options],
     )
 
@@ -219,7 +220,7 @@ def test_backup_requires_source_selection_or_all(options):
 
 def test_backup_all_allows_no_prune():
     result = runner.invoke(
-        ez.app,
+        cli_app,
         [
             "--config-file",
             "missing.toml",
