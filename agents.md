@@ -15,6 +15,8 @@ repository.forget()
 repository.prune()
 ```
 
+## Tools:
+- Context7 MCP - Access documentation for common libraries
 
 ## Implementation Strategy
 
