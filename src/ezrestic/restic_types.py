@@ -70,7 +70,7 @@ class SnapshotStats:
     total_bytes_processed: int  # Total number of bytes processed
 
     @classmethod
-    def from_json(cls, data: dict[str, Any]) -> "SnapshotStats":
+    def from_dict(cls, data: dict[str, Any]) -> "SnapshotStats":
         data = {
             **data,
             "backup_start": datetime.fromisoformat(data["backup_start"]),
@@ -85,7 +85,7 @@ class SnapshotStats:
             summary = next(d for d in data if d.get("message_type") == "summary")
             for key in ("total_duration", "message_type", "snapshot_id"):
                 summary.pop(key, None)
-            return cls.from_json(summary)
+            return cls.from_dict(summary)
         except (KeyError, TypeError, ValueError, StopIteration) as e:
             raise ResticParseError("Failed to parse backup result", str(e)) from e
 
@@ -119,11 +119,11 @@ class Snapshot:
     tags: list[str] = field(default_factory=list)
 
     @classmethod
-    def from_json(cls, data) -> "Snapshot":
+    def from_dict(cls, data) -> "Snapshot":
         data = {
             **data,
             "time": datetime.fromisoformat(data["time"]),
-            "summary": SnapshotStats.from_json(data["summary"]),
+            "summary": SnapshotStats.from_dict(data["summary"]),
             "id": ID(data["id"]),
         }
         data.pop("short_id", None)
@@ -135,7 +135,7 @@ class Snapshot:
             value = _load_json(output)
             if not isinstance(value, list):
                 raise TypeError("Expected a JSON array")
-            return [cls.from_json(snapshot) for snapshot in value]
+            return [cls.from_dict(snapshot) for snapshot in value]
         except (KeyError, TypeError, ValueError) as e:
             raise ResticParseError("Failed to parse snapshots result", str(e)) from e
 
@@ -157,16 +157,16 @@ class ForgetResult:
     kept: list[tuple[Snapshot, list[str]]]
 
     @classmethod
-    def from_json(cls, data: list[dict[str, Any]]) -> "ForgetResult":
+    def from_dict(cls, data: list[dict[str, Any]]) -> "ForgetResult":
         kept_snaps = []
         kept_reasons: list[list[str]] = []
         removed: list[Snapshot] = []
         for block in data:
             kept_snaps.extend(
-                [Snapshot.from_json(s) for s in (block.get("keep") or [])]
+                [Snapshot.from_dict(s) for s in (block.get("keep") or [])]
             )
             kept_reasons.extend([s["matches"] for s in (block.get("reasons") or [])])
-            removed.extend([Snapshot.from_json(s) for s in (block.get("remove") or [])])
+            removed.extend([Snapshot.from_dict(s) for s in (block.get("remove") or [])])
         out_data = {
             "kept": list(zip(kept_snaps, kept_reasons)),
             "removed": removed,
@@ -180,7 +180,7 @@ class ForgetResult:
 
             if not isinstance(value, list):
                 raise TypeError("Expected a JSON array")
-            return cls.from_json(value)
+            return cls.from_dict(value)
         except (KeyError, TypeError, ValueError) as e:
             raise ResticParseError("Failed to parse forget result", str(e)) from e
 
@@ -211,7 +211,7 @@ class RepoStatsResult:
     total_blob_count: int
 
     @classmethod
-    def from_json(cls, data: dict[str, Any]) -> "RepoStatsResult":
+    def from_dict(cls, data: dict[str, Any]) -> "RepoStatsResult":
         return cls(**data)
 
     @classmethod
@@ -224,7 +224,7 @@ class RepoStatsResult:
                 raw_data_output = raw_data_output.decode("utf-8")
             raw_data = json.loads(raw_data_output)
             raw_data["stored_size"] = raw_data.pop("total_size")
-            return cls.from_json(stats | raw_data)
+            return cls.from_dict(stats | raw_data)
         except (KeyError, TypeError, ValueError) as e:
             raise ResticParseError("Failed to parse stats result", str(e)) from e
 
@@ -255,7 +255,7 @@ class CheckResult:
     broken_packs: list[str] = field(default_factory=list)
 
     @classmethod
-    def from_json(cls, data: dict[str, Any]) -> "CheckResult":
+    def from_dict(cls, data: dict[str, Any]) -> "CheckResult":
         data = {**data}
         data.pop("message_type", None)
         if data.get("broken_packs") is None:
@@ -266,7 +266,7 @@ class CheckResult:
     def from_output(cls, output: bytes | str) -> "CheckResult":
         try:
             check = _load_json(output)
-            return cls.from_json(check)
+            return cls.from_dict(check)
         except (KeyError, TypeError, ValueError) as e:
             raise ResticParseError("Failed to parse check result", str(e)) from e
 
@@ -275,6 +275,9 @@ class CheckResult:
         good = good and not (self.suggest_prune)
         return good
 
+@dataclass(frozen=True)
+class RestoreResult:
+    pass
 
 @dataclass(frozen=True)
 class ResticError(ValueError):

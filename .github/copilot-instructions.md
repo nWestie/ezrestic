@@ -40,7 +40,7 @@ or new dependencies without a concrete need.
   types parse that output into dataclasses. Repository methods own command
   construction, execution, and multi-command orchestration; result types own
   output decoding, schema validation, normalization, and typed construction.
-  Keep `from_json()` for decoded JSON-shaped data and use `from_output()` (or
+  Keep `from_dict()` for decoded JSON-shaped data and use `from_output()` (or
   `from_outputs()` for a result requiring multiple commands) for CLI output.
 - A nonzero exit result returned by Restic must raise `ResticError` (or its
   relevant subclass), preserving the Restic error details.
