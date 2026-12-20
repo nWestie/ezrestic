@@ -54,6 +54,37 @@ def test_resolve_repo_locator(locator, expected, tmp_path):
         assert resolved == locator
 
 
+@pytest.mark.parametrize(
+    "locator, expected",
+    [
+        ("./local-repo", ez.Restic.RepoType.LOCAL),
+        (r"C:\backup\repo", ez.Restic.RepoType.LOCAL),
+        ("sftp:user@example.com:/repo", ez.Restic.RepoType.SFTP),
+        ("rclone:opcbackup:immich", ez.Restic.RepoType.RCLONE),
+        ("s3:bucket-name:/repo", ez.Restic.RepoType.OTHER),
+    ],
+)
+def test_get_repo_type(locator, expected):
+    assert ez.Restic.get_repo_type(locator) is expected
+
+
+def test_config_load_resolves_local_repository_locators(tmp_path):
+    config = tmp_path / "backups.toml"
+    config.write_text(
+        'restic_pass_file = "./password"\n'
+        "[src.demo]\n"
+        'source_dir = "."\n'
+        'dests = ["./repo", "rclone:remote:repo"]\n'
+    )
+
+    backups = ez.BackupList.from_config_file(config)
+    repos = backups.sources["demo"].dests
+
+    assert repos[0].locator == str((tmp_path / "repo").resolve())
+    assert repos[0].repo_type is ez.Restic.RepoType.LOCAL
+    assert repos[1].locator == "rclone:remote:repo"
+
+
 def test_snapshot_stats_parses_cli_output():
     backup_output = Path("test_files/backup_res.jsonl").read_bytes()
     stats = rt.SnapshotStats.from_backup_output(backup_output)
@@ -103,7 +134,7 @@ def test_restic_call_with_bad_arguments_returns_restic_error(monkeypatch, tmp_pa
         b'{"message_type":"error","code":1,"message":"unknown command"}\n',
     )
     monkeypatch.setattr(ez.subp, "run", lambda *args, **kwargs: process)
-    restic = ez.EZRestic("restic")
+    restic = ez.Restic("restic")
     repo = ez.Repository("repo", tmp_path / "password", restic)
 
     with pytest.raises(rt.ResticError) as raised:
@@ -126,7 +157,7 @@ def test_restic_error_handles_unknown_code():
 
 
 def test_restic_call_start_failure_is_restic_error(tmp_path):
-    restic = ez.EZRestic("restic-command-that-does-not-exist")
+    restic = ez.Restic("restic-command-that-does-not-exist")
     repo = ez.Repository("repo", tmp_path / "password", restic)
 
     with pytest.raises(rt.ResticError) as raised:

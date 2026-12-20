@@ -1,18 +1,39 @@
 import subprocess as subp
 import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass
-from pathlib import Path
+from dataclasses import dataclass, field
+from enum import Enum, auto
+from pathlib import Path, PureWindowsPath
 from types import MappingProxyType
 
 import ezrestic.restic_types as rt
+from ezrestic import available_space
 
 
 @dataclass(frozen=True)
-class EZRestic:
+class Restic:
     """Wraps Restic CLI, parsing the CLI's JSON output into clean objects"""
 
+    class RepoType(Enum):
+        LOCAL = auto()
+        SFTP = auto()
+        RCLONE = auto()
+        OTHER = auto()
+
     restic_path: str
+
+    @staticmethod
+    def get_repo_type(locator: str) -> "Restic.RepoType":
+        if Path(locator).is_absolute() or PureWindowsPath(locator).drive:
+            return Restic.RepoType.LOCAL
+
+        scheme, separator, _ = locator.partition(":")
+        if not separator:
+            return Restic.RepoType.LOCAL
+        return {
+            "sftp": Restic.RepoType.SFTP,
+            "rclone": Restic.RepoType.RCLONE,
+        }.get(scheme.lower(), Restic.RepoType.OTHER)
 
     def _call_on_repo(self, repo: "Repository", cmd: list[str] | str):
         if isinstance(cmd, str):
@@ -41,7 +62,11 @@ class EZRestic:
 class Repository:
     locator: str
     password_file: Path
-    restic: EZRestic
+    restic: Restic
+    repo_type: Restic.RepoType = field(init=False)
+
+    def __post_init__(self):
+        object.__setattr__(self, "repo_type", self.restic.get_repo_type(self.locator))
 
     def init_repo(self) -> bool:
         """Builds the remote repo. Returns True if successful, errors if it fails"""
@@ -106,6 +131,31 @@ class Repository:
         res = self.restic._call_on_repo(self, ["prune"])
         return res.stdout.decode("utf-8")
 
+    def driveStats(self) -> available_space.DriveStats:
+        match self.repo_type:
+            # case Restic.RepoType.LOCAL:
+            #     stats = available_space.local_get_drivestats()
+            case Restic.RepoType.SFTP:
+                parts = self.locator.split(":")
+                return available_space.sftp_get_drivestats(parts[1], Path(parts[2]))
+            case Restic.RepoType.RCLONE:
+                parts = self.locator.split(":")
+                return available_space.rclone_get_drivestats(parts[1], parts[2])
+            case _:
+                raise RuntimeError(
+                    f"Cannot fetch DriveStats for repo Type {self.repo_type}"
+                )
+
+    # def restore(self, dest_folder: Path, snap_id="latest"):
+    #     res = self.restic._call_on_repo(
+    #         self,
+    #         [
+    #             "restore",
+    #             "--target",
+    #             str(dest_folder.resolve()),
+    #         ],
+    #     )
+
     def repo_stats_printout(self, include_recent_snaps: bool | int = True) -> str:
         res = f"--- Repo: {self.locator} ---\n"
         try:
@@ -162,7 +212,6 @@ class Source:
                     if prune:
                         prune_res = dest.forget()
                         dest.prune()
-                    if prune:
                         print(f"- pruned {len(prune_res.removed)} snapshots")
                     stats = dest.get_stats()
                     print("- Snapshots Stored:", stats.snapshots_count)
@@ -191,7 +240,7 @@ class Source:
 @dataclass(frozen=True)
 class BackupList:
     # stored for late-init repos (ex. status)
-    restic_inst: EZRestic
+    restic_inst: Restic
     sources: Mapping[str, Source]
 
     def __post_init__(self):
@@ -220,17 +269,18 @@ class BackupList:
             restic_path = config.pop("restic_path", "restic")
             if restic_path != "restic":
                 restic_path = str(cls._resolve_relative_to(config_dir, restic_path))
-            restic = EZRestic(str(restic_path))
+            restic = Restic(str(restic_path))
 
             # load sources
             src: dict[str, dict] = config.pop("src")
             sources: dict[str, Source] = {}
-            for name, data in src.items():
+            for src_name, data in src.items():
                 src_dir = data.pop("source_dir")
                 src_dir = cls._resolve_relative_to(config_dir, src_dir)
                 ignore_file = data.pop("ignore_file", None)
                 if ignore_file:
                     ignore_file = cls._resolve_relative_to(src_dir, ignore_file)
+
                 repositories = [
                     Repository(
                         cls._resolve_repo_locator(locator, config_dir),
@@ -239,8 +289,8 @@ class BackupList:
                     )
                     for locator in data.pop("dests")
                 ]
-                sources[name] = Source(
-                    name=name,
+                sources[src_name] = Source(
+                    name=src_name,
                     source_dir=src_dir,
                     ignore_file=ignore_file,
                     dests=tuple(repositories),
@@ -260,6 +310,7 @@ class BackupList:
 
     @staticmethod
     def _resolve_relative_to(relative_to: Path, value: str | Path) -> Path:
+        """If given a relative path as [value], resolve it as a child of [relative_to]"""
         path = Path(value)
         if path.is_absolute():
             return path
@@ -267,10 +318,9 @@ class BackupList:
 
     @staticmethod
     def _resolve_repo_locator(locator: str, config_dir: Path) -> str:
-        path = Path(locator)
-        if path.is_absolute() or ":" in locator:
-            return locator
-        return str((config_dir / path).resolve())
+        if Restic.get_repo_type(locator) is Restic.RepoType.LOCAL:
+            return str(BackupList._resolve_relative_to(config_dir, locator))
+        return locator
 
     def run_all_backups(self, prune: bool = False):
         """called by 'run' command"""
