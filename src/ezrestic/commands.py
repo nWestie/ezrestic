@@ -7,6 +7,7 @@ import ezrestic.ez_restic as ez
 
 
 @click.group(name="EZ-Restic", no_args_is_help=True)
+@click.version_option(prog_name="EZ-Restic", message="%(prog)s  v%(version)s")
 @click.option(
     "-c",
     "--config-file",
@@ -20,7 +21,7 @@ def app(ctx: click.Context, config_file: Path | None) -> None:
     ctx.obj["config_file"] = config_file
 
 
-def _load_backups(ctx: click.Context) -> ez.BackupList:
+def _load_backup_list(ctx: click.Context) -> ez.BackupList:
     config_file: Path | None = ctx.obj["config_file"]
     if config_file is None:
         config_file = Path("backups.toml")
@@ -68,7 +69,7 @@ def backup_command(
         raise click.UsageError(
             "exactly one of --source or --all is required",
         )
-    backups = _load_backups(ctx)
+    backups = _load_backup_list(ctx)
     if all_sources:
         backups.run_all_backups(prune = not no_prune)
     elif source not in backups.sources:
@@ -117,7 +118,7 @@ def status_command(
             "--pass-file is required with --dest",
         )
 
-    backups = _load_backups(ctx)
+    backups = _load_backup_list(ctx)
     if source is not None:
         source_obj = backups.sources.get(source)
         if source_obj is None:
