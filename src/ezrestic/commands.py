@@ -25,8 +25,7 @@ def _load_backup_list(ctx: click.Context) -> ez.BackupList:
     config_file: Path | None = ctx.obj["config_file"]
     if config_file is None:
         config_file = Path("backups.toml")
-        print("Warn: falling back to default config file:")
-        print(" ", config_file.absolute())
+        print(f"Using default config file: {config_file}")
     try:
         backups = ez.BackupList.from_config_file(config_file)
     except ez.BackupList.LoadingError as e:

@@ -6,6 +6,7 @@ from subprocess import CompletedProcess
 import pytest
 from click.testing import CliRunner
 
+from ezrestic import commands
 from ezrestic import ez_restic as ez
 from ezrestic import restic_types as rt
 from ezrestic.commands import app as cli_app
@@ -262,3 +263,70 @@ def test_backup_all_allows_no_prune():
     )
 
     assert "No config file found" in result.output
+
+
+@pytest.mark.parametrize(
+    "options, prune",
+    [
+        (["--all"], True),
+        (["--all", "--no-prune"], False),
+    ],
+)
+def test_backup_all_prunes_each_destination_without_real_repositories(
+    monkeypatch, options, prune
+):
+    calls = []
+
+    class FakeRepository:
+        def __init__(self, locator):
+            self.locator = locator
+
+        def backup(self, source_dir, ignore_file):
+            calls.append((self.locator, "backup"))
+            return type("BackupStats", (), {"short_print": lambda self: ""})()
+
+        def forget(self):
+            calls.append((self.locator, "forget"))
+            return type("ForgetResult", (), {"removed": []})()
+
+        def prune(self):
+            calls.append((self.locator, "prune"))
+
+        def get_stats(self):
+            calls.append((self.locator, "stats"))
+            return type(
+                "RepoStats",
+                (),
+                {"snapshots_count": 0, "stored_size": 0},
+            )()
+
+    sources = {
+        "first": ez.Source(
+            name="first",
+            source_dir=Path("."),
+            dests=(FakeRepository("repo-a"), FakeRepository("repo-b")),
+        ),
+        "second": ez.Source(
+            name="second",
+            source_dir=Path("."),
+            dests=(FakeRepository("repo-c"),),
+        ),
+        "read-only": ez.Source(
+            name="read-only",
+            dests=(FakeRepository("read-only-repo"),),
+        ),
+    }
+    backups = ez.BackupList(None, sources)
+    monkeypatch.setattr(commands, "_load_backup_list", lambda ctx: backups)
+
+    result = runner.invoke(cli_app, ["backup", *options])
+
+    assert result.exit_code == 0, result.output
+    expected_per_repo = ["backup", "stats"]
+    if prune:
+        expected_per_repo = ["backup", "forget", "prune", "stats"]
+    assert calls == [
+        (repo, operation)
+        for repo in ("repo-a", "repo-b", "repo-c")
+        for operation in expected_per_repo
+    ]

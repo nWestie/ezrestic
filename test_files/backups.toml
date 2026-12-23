@@ -15,11 +15,7 @@ postaction = ["pwsh", "-c", "echo", "and Im da postaction"]
 
 
 [src.immich]
-source_dir = "./dne"
 dests = ["rclone:opcbackup:immich"]
-ignore_file = ".restic-ignore"
-preaction = ["/home/westie/scripts/immich/immich_db_dump.sh"]
 
 [src.zotero]
-source_dir = ""
 dests = ["sftp:opc_backups:/backups/zotero"]

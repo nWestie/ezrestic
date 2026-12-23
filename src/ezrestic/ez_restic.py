@@ -192,15 +192,20 @@ class Source:
     One source, multiple desitnations, with pre/post actions"""
 
     name: str
-    source_dir: Path
     dests: tuple[Repository, ...]
+    source_dir: Path | None = None
+    ignore_file: Path | None = None
     preaction: list[str] | None = None
     postaction: list[str] | None = None
-    ignore_file: Path | None = None
 
     def run_backups(self, prune=False):
         """Runs preaction, backups, and postaction for this source.
         Pre/post actions are run with source dir as the working dir."""
+
+        if self.source_dir is None:
+            print(f"Cannot backup: {self.name} has no source folder")
+            return
+
         try:
             if self.preaction:
                 self._call_shell_action(self.preaction, self.source_dir)
@@ -275,11 +280,16 @@ class BackupList:
             src: dict[str, dict] = config.pop("src")
             sources: dict[str, Source] = {}
             for src_name, data in src.items():
-                src_dir = data.pop("source_dir")
-                src_dir = cls._resolve_relative_to(config_dir, src_dir)
+                src_dir = data.pop("source_dir", None)
                 ignore_file = data.pop("ignore_file", None)
-                if ignore_file:
-                    ignore_file = cls._resolve_relative_to(src_dir, ignore_file)
+                if src_dir is not None:
+                    src_dir = cls._resolve_relative_to(config_dir, src_dir)
+
+                ignore_file = (
+                    cls._resolve_relative_to(src_dir, ignore_file)
+                    if (ignore_file and src_dir)
+                    else None
+                )
 
                 repositories = [
                     Repository(
